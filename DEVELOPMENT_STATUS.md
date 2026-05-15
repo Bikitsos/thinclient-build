@@ -61,6 +61,10 @@ Tracking progress through the Thin Client OS Buildroot blueprint (see [BLUEPRINT
     - Dashboard updated to read `/etc/thinclient-version` and expose it via `GET /api/status` (`version` field) and in the header + status pane of [index.html](rootfs-overlay/var/www/templates/index.html).
   - Defconfig re-validated cleanly with `make thinclient_defconfig`.
 
+- **Repo hygiene — gitignore build logs**
+  - Added `build-logs/` and `*.log` to [.gitignore](.gitignore) so captured build output (e.g. `build-logs/build-0.1-alpha.log`) stays out of version control.
+  - Verified with `git check-ignore -v build-logs/build-0.1-alpha.log`.
+
 ## In Progress
 
 _None._
