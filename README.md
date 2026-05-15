@@ -1,359 +1,167 @@
-# Thin Client OS — Buildroot Blueprint
+# Thin Client OS
 
-This guide provides a comprehensive blueprint to build a secure, lightweight, and immutable Thin Client OS from scratch using Buildroot.
+A tiny, single-purpose Linux operating system built with **Buildroot** that turns any
+x86_64 UEFI machine (developed and targeted for an **Intel N150** mini-PC) into a
+locked-down RDP **thin client** — kiosk-boots straight into a remote Windows / RDP
+session, prints over the network via CUPS, joins a private mesh through **NetBird**,
+and is configured entirely from a built-in web dashboard.
 
-When finished, the device will boot instantly into a full-screen RDP session via Cage (Wayland), manage local/network printers via CUPS, route securely over NetBird, and provide a responsive local Web Management Dashboard to control everything.
+> **Current version:** `0.1 Alpha` &nbsp;·&nbsp; **Target:** x86_64 UEFI, SD-card boot
 
 ---
 
-## 1. Directory Blueprint & Filesystem Overlay
+## What it does
 
-Before touching Buildroot, set up a workspace folder and a Root Filesystem Overlay. The overlay mimics the final root directory of your custom Linux OS, allowing you to easily inject configuration files, custom scripts, and web pages.
+- **Kiosk RDP session.** Boots to a Wayland kiosk compositor (`cage`) running
+  `wlfreerdp` full-screen against a configurable target host. No desktop, no shell
+  access — only the remote session.
+- **Zero-touch enrollment via NetBird.** Static, pre-built NetBird binary
+  (v0.71.0) joins the device to your mesh using a setup key entered once from the
+  web UI. The Linux kernel ships with `CONFIG_TUN=y` built-in so it works without
+  modules.
+- **Network printing.** CUPS + cups-filters with IPP-Everywhere driverless
+  printing. Add a printer from the web UI; the device handles the rest.
+- **Web management dashboard.** A Python stdlib HTTP server on port 80 exposes
+  a single-page configuration form (hostname, RDP target, NetBird setup key,
+  printer name + URI) and a live status panel polled every 5 seconds.
+- **Reproducible image.** All custom configuration lives in `br2-external/` and
+  `rootfs-overlay/`. The upstream Buildroot tree is kept vanilla and
+  git-ignored.
 
-Run the following on your host machine (e.g., Ubuntu, Fedora, or AlmaLinux):
+## Hardware target
 
-```bash
-export WORKSPACE=$HOME/thinclient-build
-mkdir -p $WORKSPACE/rootfs-overlay/{etc/init.d,var/www/templates,usr/bin}
-cd $WORKSPACE
+- **CPU/Platform:** Intel N150 (Alder Lake-N), x86_64, UEFI firmware.
+- **Boot media:** SD card (single GPT image with EFI System Partition + ext4
+  root, produced via GRUB2 EFI + `genimage`).
+- **GPU:** Intel iGPU — Mesa3D iris Gallium + Intel Vulkan, `i915` built-in,
+  Intel iGPU firmware bundled.
+- **Network:** wired (`e1000e` / `r8169` modules from the upstream PC defconfig)
+  plus the `wireguard`-style TUN device for NetBird.
+
+## Repository layout
+
+```
+.
+├── README.md                ← you are here
+├── BLUEPRINT.md             ← full 6-step design blueprint (verbatim guide)
+├── DEVELOPMENT_STATUS.md    ← per-step progress tracker
+├── .gitignore               ← ignores buildroot/, output/, *.img, *.iso, __pycache__/
+├── br2-external/            ← BR2_EXTERNAL tree (keeps upstream Buildroot pristine)
+│   ├── external.desc        ← name: THINCLIENT
+│   ├── external.mk
+│   ├── Config.in
+│   ├── board/thinclient/
+│   │   └── linux.fragment   ← CONFIG_TUN=y (for NetBird)
+│   ├── configs/
+│   │   └── thinclient_defconfig
+│   └── package/
+│       └── Config.in
+├── rootfs-overlay/          ← merged on top of the target root filesystem
+│   ├── etc/
+│   │   ├── init.d/
+│   │   │   ├── S55cups      ← starts cupsd
+│   │   │   ├── S60netbird   ← starts `netbird service run`
+│   │   │   └── S95kiosk     ← starts dashboard + cage/wlfreerdp
+│   │   ├── os-release       ← freedesktop metadata, PRETTY_NAME=…
+│   │   └── thinclient-version  ← single-source version string
+│   ├── usr/bin/
+│   │   └── netbird          ← pre-built static binary (v0.71.0)
+│   └── var/www/
+│       ├── dashboard.py     ← stdlib HTTPServer on port 80
+│       └── templates/
+│           └── index.html   ← configuration form + status panel
+└── buildroot/               ← upstream clone (git-ignored, not committed)
 ```
 
----
+## Versioning
 
-## 2. Configuring Buildroot (`make menuconfig`)
+The OS version is tracked in three places — keep them in sync when bumping:
 
-Download the latest stable Buildroot release, enter its directory, and launch the configuration menu:
+| File / Setting | Purpose |
+| --- | --- |
+| [rootfs-overlay/etc/thinclient-version](rootfs-overlay/etc/thinclient-version) | Authoritative single-line string. Read by the dashboard. |
+| [rootfs-overlay/etc/os-release](rootfs-overlay/etc/os-release) | `PRETTY_NAME`, `VERSION`, `VERSION_ID`, `BUILD_ID`. |
+| [br2-external/configs/thinclient_defconfig](br2-external/configs/thinclient_defconfig) — `BR2_TARGET_GENERIC_ISSUE` | tty login banner (`/etc/issue`). |
+
+The web dashboard surfaces the version via `GET /api/status` (`version` field)
+and in the page header.
+
+**Current version:** `0.1 Alpha`.
+
+## Building
+
+Prerequisites (Fedora 43 / RHEL-family example — install the standard
+[Buildroot host requirements](https://buildroot.org/downloads/manual/manual.html#requirement)
+for your distro):
 
 ```bash
-# Example using a stable release
-git clone https://github.com/buildroot/buildroot.git --depth=1
+sudo dnf install -y --setopt=install_weak_deps=False \
+    which make gcc gcc-c++ patch perl perl-Data-Dumper perl-Thread-Queue \
+    bc bzip2 cpio diffutils file findutils gzip ncurses-devel python3 \
+    rsync sed tar unzip wget xz git binutils glibc-devel openssl-devel \
+    elfutils-libelf-devel dosfstools mtools
+```
+
+Clone Buildroot once (kept out of git):
+
+```bash
+git clone --depth=1 https://github.com/buildroot/buildroot.git
+```
+
+Configure and build:
+
+```bash
 cd buildroot
-make menuconfig
-```
-
-Configure the following settings to build a solid, modern, and compatible foundation:
-
-### Target Options
-- **Target Architecture:** `x86_64` (or your specific hardware target like ARM/Raspberry Pi)
-
-### Toolchain Settings
-- **Toolchain type:** Buildroot toolchain
-- **C library:** `glibc` (Crucial: required for Go binaries like NetBird, Wayland graphics, and CUPS).
-- **Enable C++ support:** `[X]` (Required by Mesa and Cage).
-
-### System Configuration
-- **/dev management:** Dynamic using `devtmpfs + eudev` (Handles hotplugging USB devices like mice, keyboards, and printers seamlessly).
-- **Root filesystem overlay directories:** `/home/yourusername/thinclient-build/rootfs-overlay` (Change to your exact path).
-
-### Target Packages Selection
-
-Navigate to **Target packages** and enable these specific items:
-
-**System tools:**
-- `[*] cups` → Check `[*] cups-filters` (Provides printing capabilities).
-- `[*] hplip` (Optional: enable if you need native HP printer driver support).
-
-**Networking applications:**
-- `[*] dhcpcd` or `[*] NetworkManager` (For dynamic IP allocation).
-- `[*] freerdp` → Check `[*] build client` and `[*] wayland client` (Compiles `wlfreerdp`).
-
-**Graphic libraries and applications:**
-- `[*] cage` (Auto-selects `wlroots` and `wayland`).
-- `[*] mesa3d` → Choose the OpenGL/Vulkan drivers for your hardware (e.g., Intel, AMD, or `virgl` for QEMU virtual testing).
-
-**Interpreter languages and scripting:**
-- `[*] python3`
-
-Save and exit.
-
-### Enable the Kernel TUN Device
-
-NetBird relies on a virtual network tunnel interface. Run the kernel configuration tool:
-
-```bash
-make linux-menuconfig
-```
-
-Navigate to **Device Drivers → Network device support** and ensure **Universal TUN/TAP device driver support** is built-in (`[*]`, not `<M>`). Save and exit.
-
----
-
-## 3. Injecting Pre-compiled NetBird
-
-Since NetBird is a Go application, the simplest way to inject it without maintaining a custom Buildroot package framework is placing a static binary directly into your overlay.
-
-Download the official static Linux release matching your target architecture and copy it over:
-
-```bash
-cp /path/to/downloaded/netbird $WORKSPACE/rootfs-overlay/usr/bin/netbird
-chmod +x $WORKSPACE/rootfs-overlay/usr/bin/netbird
-```
-
----
-
-## 4. Crafting the Web Management Dashboard
-
-We will use Python's built-in, lightweight standard library server to avoid heavy dependencies like Flask or Node.js.
-
-Create the backend handling system tasks at `$WORKSPACE/rootfs-overlay/var/www/dashboard.py`:
-
-```python
-#!/usr/bin/env python3
-from http.server import HTTPServer, BaseHTTPRequestHandler
-import subprocess
-import json
-import urllib.parse
-import os
-
-class DashboardHandler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        if self.path == "/":
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html")
-            self.end_headers()
-            with open("/var/www/templates/index.html", "r") as f:
-                self.wfile.write(f.read().encode())
-
-        elif self.path == "/api/status":
-            hostname = subprocess.getoutput("hostname")
-            netbird = subprocess.getoutput("netbird status 2>&1")
-            printers = subprocess.getoutput("lpstat -p -d 2>&1")
-
-            rdp_target = ""
-            if os.path.exists("/etc/rdp_target.conf"):
-                with open("/etc/rdp_target.conf", "r") as f: rdp_target = f.read().strip()
-
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({
-                "hostname": hostname, "netbird": netbird,
-                "printers": printers, "rdp_target": rdp_target
-            }).encode())
-
-    def do_POST(self):
-        content_length = int(self.headers['Content-Length'])
-        post_data = urllib.parse.parse_qs(self.rfile.read(content_length).decode())
-
-        if self.path == "/api/configure":
-            # 1. Update Hostname
-            if "hostname" in post_data:
-                new_host = post_data["hostname"][0].strip()
-                with open("/etc/hostname", "w") as f: f.write(new_host + "\n")
-                subprocess.run(["hostname", new_host])
-
-            # 2. Update RDP connection configuration
-            if "rdp_target" in post_data:
-                with open("/etc/rdp_target.conf", "w") as f:
-                    f.write(post_data["rdp_target"][0].strip() + "\n")
-                # Cycle the kiosk safely to launch the new target
-                subprocess.run(["/etc/init.d/S95kiosk", "restart"])
-
-            # 3. NetBird Setup (Token Connect)
-            if "netbird_key" in post_data and post_data["netbird_key"][0].strip():
-                key = post_data["netbird_key"][0].strip()
-                subprocess.Popen(["netbird", "up", "--setup-key", key])
-
-            # 4. Add Printer Command
-            if "printer_name" in post_data and "printer_uri" in post_data:
-                p_name = post_data["printer_name"][0].strip()
-                p_uri = post_data["printer_uri"][0].strip()
-                if p_name and p_uri:
-                    subprocess.run(["lpadmin", "-p", p_name, "-E", "-v", p_uri, "-m", "everywhere"])
-
-            self.send_response(303)
-            self.send_header("Location", "/")
-            self.end_headers()
-
-if __name__ == "__main__":
-    server = HTTPServer(("0.0.0.0", 80), DashboardHandler)
-    server.serve_forever()
-```
-
-Make sure to give it executable permissions:
-
-```bash
-chmod +x $WORKSPACE/rootfs-overlay/var/www/dashboard.py
-```
-
-Next, create a simple HTML form template at `$WORKSPACE/rootfs-overlay/var/www/templates/index.html`:
-
-```html
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <title>Thin Client Management Console</title>
-    <style>
-        body { font-family: sans-serif; background: #f4f6f9; color: #333; margin: 40px; }
-        .card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; }
-        label { display: block; font-weight: bold; margin-top: 10px; }
-        input[type="text"] { width: 100%; padding: 8px; margin-top: 5px; box-sizing: border-box; }
-        input[type="submit"] { background: #0052cc; color: white; border: none; padding: 10px 15px; border-radius: 4px; cursor: pointer; margin-top: 15px; }
-        pre { background: #222; color: #7f7; padding: 15px; border-radius: 4px; overflow-x: auto; }
-    </style>
-</head>
-<body>
-    <h1>Thin Client Settings</h1>
-
-    <div class="card">
-        <h2>Live System Information</h2>
-        <h3>System Status:</h3>
-        <pre id="sysstatus">Loading live metrics...</pre>
-    </div>
-
-    <form action="/api/configure" method="POST" class="card">
-        <h2>Configuration Console</h2>
-
-        <label>Device Hostname</label>
-        <input type="text" name="hostname" placeholder="e.g., thinclient-01">
-
-        <label>Target RDP IP/DNS Address</label>
-        <input type="text" name="rdp_target" placeholder="e.g., 192.168.1.50 or NetBird IP">
-
-        <label>NetBird Setup Key</label>
-        <input type="text" name="netbird_key" placeholder="Enter NetBird enrollment token">
-
-        <h3>Add Network Printer via CUPS (IPP Everywhere)</h3>
-        <label>Printer Identifier Name</label>
-        <input type="text" name="printer_name" placeholder="e.g., Office-LaserJet">
-        <label>Printer Connection URI</label>
-        <input type="text" name="printer_uri" placeholder="e.g., ipp://192.168.1.100/ipp/print">
-
-        <input type="submit" value="Apply and Deploy Settings">
-    </form>
-
-    <script>
-        function loadStatus() {
-            fetch('/api/status').then(r => r.json()).then(data => {
-                document.getElementById('sysstatus').textContent =
-                    `Hostname: ${data.hostname}\n\n--- RDP Route ---\nTarget Host: ${data.rdp_target}\n\n--- NetBird Output ---\n${data.netbird}\n\n--- Printers (CUPS) ---\n${data.printers}`;
-            });
-        }
-        loadStatus(); setInterval(loadStatus, 5000);
-    </script>
-</body>
-</html>
-```
-
----
-
-## 5. System Initialization Scripts (`/etc/init.d/`)
-
-Services in Buildroot execute sequentially at boot time based on alphabetical order. We will write three initialization automation elements.
-
-### A. CUPS Daemon (`$WORKSPACE/rootfs-overlay/etc/init.d/S55cups`)
-
-```bash
-#!/bin/sh
-case "$1" in
-  start)
-    printf "Starting CUPS Core: "
-    /usr/sbin/cupsd
-    echo "OK"
-    ;;
-  stop)
-    killall cupsd
-    ;;
-  *)
-    echo "Usage: $0 {start|stop}"
-    exit 1
-esac
-```
-
-### B. NetBird Daemon (`$WORKSPACE/rootfs-overlay/etc/init.d/S60netbird`)
-
-```bash
-#!/bin/sh
-case "$1" in
-  start)
-    printf "Starting NetBird Daemon Service: "
-    netbird service install 2>/dev/null
-    netbird service start
-    echo "OK"
-    ;;
-  stop)
-    netbird service stop
-    ;;
-  *)
-    echo "Usage: $0 {start|stop}"
-    exit 1
-esac
-```
-
-### C. Web Server & Cage RDP Engine (`$WORKSPACE/rootfs-overlay/etc/init.d/S95kiosk`)
-
-```bash
-#!/bin/sh
-case "$1" in
-  start)
-    printf "Spawning Control Dashboard Web Service: "
-    python3 /var/www/dashboard.py > /var/log/dashboard.log 2>&1 &
-    echo "OK"
-
-    printf "Initializing Cage Engine & FreeRDP: "
-    export XDG_RUNTIME_DIR=/run/user/0
-    mkdir -p $XDG_RUNTIME_DIR && chmod 0700 $XDG_RUNTIME_DIR
-
-    # Read the configured RDP destination target
-    if [ -f /etc/rdp_target.conf ] && [ -s /etc/rdp_target.conf ]; then
-        RDP_TARGET=$(cat /etc/rdp_target.conf | tr -d '\n\r')
-        # Fire up Cage displaying native fullscreen wayland FreeRDP
-        # /f (Fullscreen), /cert:ignore (Bypasses self-signed TLS roadblocks)
-        cage -d -- wlfreerdp /f /cert:ignore /v:"$RDP_TARGET" &
-    else
-        # If no target IP is set yet, show a blank terminal or visual prompt
-        cage -d -- /bin/sh -c "echo 'Please use the web interface to configure an RDP target.' && sleep 9999" &
-    fi
-    echo "OK"
-    ;;
-  stop)
-    killall cage wlfreerdp python3
-    ;;
-  restart)
-    $0 stop
-    sleep 2
-    $0 start
-    ;;
-  *)
-    echo "Usage: $0 {start|stop|restart}"
-    exit 1
-esac
-```
-
-Make sure all three scripts have executable permissions:
-
-```bash
-chmod +x $WORKSPACE/rootfs-overlay/etc/init.d/S55cups
-chmod +x $WORKSPACE/rootfs-overlay/etc/init.d/S60netbird
-chmod +x $WORKSPACE/rootfs-overlay/etc/init.d/S95kiosk
-```
-
----
-
-## 6. Build and Deploy
-
-Everything is now configured. Step back into your root Buildroot package path directory and initiate compilation:
-
-```bash
-cd $WORKSPACE/buildroot
+make BR2_EXTERNAL=$PWD/../br2-external thinclient_defconfig
 make
 ```
 
-Buildroot will download, cross-compile, and bundle every layer from scratch. This may take anywhere from 30 minutes to a few hours depending on your host CPU.
+When the build completes, the flashable artefacts are under
+`buildroot/output/images/`:
 
-### Output Files
+- `disk.img` — full SD-card image (EFI + ext4 rootfs), produced from
+  `board/pc/genimage-efi.cfg`. **This is the file to flash.**
+- `bzImage`, `rootfs.ext2` — individual components (useful for debugging).
 
-Once the build completes successfully, go to `output/images/`:
+## Flashing & booting
 
-- **`bzImage`** — Your custom optimized, graphics-enabled Linux kernel.
-- **`rootfs.tar`** — The entire target root filesystem containing your web control app, configurations, and compiled binaries.
-- **`sdcard.img` / `rootfs.ext2`** — Directly flashable storage files depending on your output environment configurations.
+Identify your SD card (`lsblk`) — make sure you have the right device, then:
 
-### First Boot Experience
+```bash
+sudo dd if=buildroot/output/images/disk.img of=/dev/sdX bs=4M status=progress conv=fsync
+sync
+```
 
-1. Connect the target thin client machine to your local network.
-2. The appliance will boot up and wait for your settings.
-3. Open a browser on any other device on the same local network and navigate to the thin client's local IP address (port 80).
-4. Enter your preferred system hostname, input your NetBird Setup Key, specify your target RDP Remote Host address, add local network CUPS printers, and click apply.
-5. The device will automatically establish your secure mesh network tunnel and instantly reload into a full-screen, high-performance RDP desktop.
+Insert the card into the N150, ensure UEFI boot is enabled, and power on. The
+device boots into the kiosk. If no RDP target has been configured yet, a
+holding screen is shown and the management dashboard is reachable at
+`http://<device-ip>/`.
+
+## First-time configuration
+
+From any browser on the same network, open `http://<device-ip>/` and fill in:
+
+1. **Device Hostname** — e.g. `thinclient-lobby-01`.
+2. **Target RDP IP/DNS Address** — e.g. `10.0.0.50` or a NetBird-assigned IP.
+3. **NetBird Setup Key** — paste the enrollment token from your NetBird
+   dashboard (optional; needed only if you want mesh access).
+4. **Printer Name** + **Printer URI** — e.g. `Office-LaserJet` /
+   `ipp://192.168.1.100/ipp/print`.
+
+Click **Apply and Deploy Settings**. The kiosk service restarts against the new
+RDP target; NetBird connects in the background; the printer is registered via
+`lpadmin`.
+
+## Detailed design
+
+See **[BLUEPRINT.md](BLUEPRINT.md)** for the full 6-step engineering blueprint
+that this repository implements verbatim, and **[DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)**
+for the per-step progress log.
+
+## License
+
+The OS is composed of upstream Buildroot packages, each retaining its original
+license (see the per-package license report under
+`buildroot/output/legal-info/` after a build). The thin-client glue in this
+repository (overlays, init scripts, dashboard, defconfig) is provided as-is
+without warranty.

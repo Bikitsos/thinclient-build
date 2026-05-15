@@ -1,6 +1,6 @@
 # Development Status
 
-Tracking progress through the Thin Client OS Buildroot blueprint (see [README.md](README.md)).
+Tracking progress through the Thin Client OS Buildroot blueprint (see [BLUEPRINT.md](BLUEPRINT.md); project overview in [README.md](README.md)).
 
 ## Completed
 
