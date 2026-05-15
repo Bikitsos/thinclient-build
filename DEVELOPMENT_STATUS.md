@@ -12,13 +12,32 @@ Tracking progress through the Thin Client OS Buildroot blueprint (see [README.md
     - `rootfs-overlay/usr/bin/`
   - Added `.gitkeep` placeholders so the empty directories are tracked in git.
 
+- **Step 2 — Configuring Buildroot**
+  - Target hardware confirmed: x86_64 UEFI, Intel N150 (Alder Lake-N) iGPU, SD card boot.
+  - Cloned upstream Buildroot (`buildroot/`, shallow), git-ignored from this repo.
+  - Installed Fedora host build dependencies (make, gcc, perl, ncurses, openssl-devel, etc.).
+  - Created a `BR2_EXTERNAL` tree at `br2-external/`:
+    - [br2-external/external.desc](br2-external/external.desc), [external.mk](br2-external/external.mk), [Config.in](br2-external/Config.in)
+    - [br2-external/configs/thinclient_defconfig](br2-external/configs/thinclient_defconfig) — base `pc_x86_64_efi_defconfig` + all README §2 packages and settings.
+    - [br2-external/board/thinclient/linux.fragment](br2-external/board/thinclient/linux.fragment) — sets `CONFIG_TUN=y` (built-in) for NetBird.
+  - Configured: glibc + C++ + wchar toolchain, `devtmpfs + eudev`, rootfs overlay path, GRUB2 EFI, ext4 image.
+  - Packages enabled: `cups`, `cups-filters`, `dhcpcd`, `freerdp` (+ Wayland client `wlfreerdp`), `cage` (+ `wlroots`/`wayland`), `mesa3d` (iris gallium + Intel Vulkan + GBM + LLVM), `python3`, plus Intel iGPU firmware.
+  - Validated by running `make BR2_EXTERNAL=$PWD/br2-external thinclient_defconfig` — no warnings; all required symbols resolved in `.config`.
+
+  Usage:
+
+  ```bash
+  cd buildroot
+  make BR2_EXTERNAL=$PWD/../br2-external thinclient_defconfig
+  # Optional review: make menuconfig / make linux-menuconfig
+  ```
+
 ## In Progress
 
 _None._
 
 ## Pending
 
-- Step 2 — Configuring Buildroot (`make menuconfig`)
 - Step 3 — Injecting Pre-compiled NetBird
 - Step 4 — Crafting the Web Management Dashboard
 - Step 5 — System Initialization Scripts (`/etc/init.d/`)

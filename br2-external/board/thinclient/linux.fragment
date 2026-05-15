@@ -1,0 +1,5 @@
+# Kernel config fragment for Thin Client OS
+# Applied on top of board/pc/linux.config from buildroot.
+
+# NetBird requires the TUN device built-in (not module) per README step 2.
+CONFIG_TUN=y

@@ -1,0 +1,8 @@
+# Vendored Buildroot source tree (kept as separate upstream clone)
+buildroot/
+
+# Buildroot build artefacts (in case anyone builds in-tree by accident)
+output/
+dl/
+*.img
+*.iso
