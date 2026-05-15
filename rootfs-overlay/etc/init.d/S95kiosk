@@ -1,0 +1,55 @@
+#!/bin/sh
+#
+# Launch the Cage Wayland kiosk running wlfreerdp against the configured target.
+# Target host is read from /etc/rdp_target.conf (one line: host[:port]).
+#
+
+DAEMON="kiosk"
+PIDFILE="/var/run/kiosk.pid"
+TARGET_FILE="/etc/rdp_target.conf"
+DASHBOARD_PORT=80
+
+start() {
+    printf 'Starting %s: ' "$DAEMON"
+
+    # Launch the management dashboard in the background (always-on).
+    /usr/bin/python3 /var/www/dashboard.py >/var/log/dashboard.log 2>&1 &
+    echo $! > "$PIDFILE.dashboard"
+
+    # Determine RDP target; if missing, drop to a placeholder so Cage still starts.
+    if [ -f "$TARGET_FILE" ]; then
+        TARGET="$(cat "$TARGET_FILE" | tr -d '[:space:]')"
+    fi
+
+    if [ -z "$TARGET" ]; then
+        # No target configured yet — show a holding screen using /bin/cat in cage
+        # so the user can still reach the dashboard on http://<device>/
+        cage -s -- /bin/sh -c "echo 'No RDP target configured. Visit http://<device-ip>/ to set one.'; sleep infinity" \
+            >/var/log/kiosk.log 2>&1 &
+    else
+        cage -s -- /usr/bin/wlfreerdp /v:"$TARGET" /cert:ignore /f \
+            >/var/log/kiosk.log 2>&1 &
+    fi
+    echo $! > "$PIDFILE"
+    echo "OK"
+}
+
+stop() {
+    printf 'Stopping %s: ' "$DAEMON"
+    for pf in "$PIDFILE" "$PIDFILE.dashboard"; do
+        if [ -f "$pf" ]; then
+            kill "$(cat $pf)" 2>/dev/null
+            rm -f "$pf"
+        fi
+    done
+    # Make sure no stale cage/wlfreerdp lingers
+    killall -q cage wlfreerdp 2>/dev/null
+    echo "OK"
+}
+
+case "$1" in
+    start) start ;;
+    stop) stop ;;
+    restart) stop; sleep 1; start ;;
+    *) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac

@@ -49,11 +49,22 @@ Tracking progress through the Thin Client OS Buildroot blueprint (see [README.md
   - Removed the obsolete `templates/.gitkeep` placeholder; ignored `__pycache__/` and `*.pyc` in `.gitignore`.
   - Validated `python3 -m py_compile dashboard.py` → syntax OK.
 
+- **Step 5 — System Initialization Scripts (`/etc/init.d/`) + OS Version Tracking**
+  - Added [rootfs-overlay/etc/init.d/S55cups](rootfs-overlay/etc/init.d/S55cups) (mode `0755`) — start/stop/restart wrapper around `cupsd` with proper spool/log/pid setup.
+  - Added [rootfs-overlay/etc/init.d/S60netbird](rootfs-overlay/etc/init.d/S60netbird) (mode `0755`) — runs `netbird service run` in background, logging to `/var/log/netbird/netbird.log`.
+  - Added [rootfs-overlay/etc/init.d/S95kiosk](rootfs-overlay/etc/init.d/S95kiosk) (mode `0755`) — launches the Python dashboard, reads `/etc/rdp_target.conf`, and starts Cage + `wlfreerdp` against the configured target (falls back to a holding screen if no target is set).
+  - Removed obsolete `init.d/.gitkeep`. All scripts pass `sh -n` syntax check.
+  - **OS version tracking introduced:**
+    - [rootfs-overlay/etc/thinclient-version](rootfs-overlay/etc/thinclient-version) — single-line authoritative version string. **Current: `0.1 Alpha`.**
+    - [rootfs-overlay/etc/os-release](rootfs-overlay/etc/os-release) — freedesktop-style metadata (`NAME`, `PRETTY_NAME="Thin Client OS 0.1 Alpha"`, `VERSION="0.1 Alpha"`, `VERSION_ID=0.1`, `BUILD_ID=alpha`, `ID=thinclient`).
+    - [br2-external/configs/thinclient_defconfig](br2-external/configs/thinclient_defconfig) — `BR2_TARGET_GENERIC_ISSUE="Thin Client OS 0.1 Alpha"` so tty login banner matches.
+    - Dashboard updated to read `/etc/thinclient-version` and expose it via `GET /api/status` (`version` field) and in the header + status pane of [index.html](rootfs-overlay/var/www/templates/index.html).
+  - Defconfig re-validated cleanly with `make thinclient_defconfig`.
+
 ## In Progress
 
 _None._
 
 ## Pending
 
-- Step 5 — System Initialization Scripts (`/etc/init.d/`)
 - Step 6 — Build and Deploy

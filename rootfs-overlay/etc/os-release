@@ -1,0 +1,7 @@
+NAME="Thin Client OS"
+ID=thinclient
+PRETTY_NAME="Thin Client OS 0.1 Alpha"
+VERSION="0.1 Alpha"
+VERSION_ID=0.1
+BUILD_ID=alpha
+HOME_URL=""

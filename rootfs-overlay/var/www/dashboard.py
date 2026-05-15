@@ -18,17 +18,22 @@ class DashboardHandler(BaseHTTPRequestHandler):
             hostname = subprocess.getoutput("hostname")
             netbird = subprocess.getoutput("netbird status 2>&1")
             printers = subprocess.getoutput("lpstat -p -d 2>&1")
-            
+
             rdp_target = ""
             if os.path.exists("/etc/rdp_target.conf"):
                 with open("/etc/rdp_target.conf", "r") as f: rdp_target = f.read().strip()
+
+            version = "unknown"
+            if os.path.exists("/etc/thinclient-version"):
+                with open("/etc/thinclient-version", "r") as f: version = f.read().strip()
 
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(json.dumps({
-                "hostname": hostname, "netbird": netbird, 
-                "printers": printers, "rdp_target": rdp_target
+                "hostname": hostname, "netbird": netbird,
+                "printers": printers, "rdp_target": rdp_target,
+                "version": version
             }).encode())
 
     def do_POST(self):

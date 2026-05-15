@@ -13,8 +13,8 @@
     </style>
 </head>
 <body>
-    <h1>Thin Client Settings</h1>
-    
+    <h1>Thin Client Settings <small id="osversion" style="font-size:14px;color:#666;font-weight:normal;">(loading…)</small></h1>
+
     <div class="card">
         <h2>Live System Information</h2>
         <h3>System Status:</h3>
@@ -45,8 +45,9 @@
     <script>
         function loadStatus() {
             fetch('/api/status').then(r => r.json()).then(data => {
-                document.getElementById('sysstatus').textContent = 
-                    `Hostname: ${data.hostname}\n\n--- RDP Route ---\nTarget Host: ${data.rdp_target}\n\n--- NetBird Output ---\n${data.netbird}\n\n--- Printers (CUPS) ---\n${data.printers}`;
+                document.getElementById('osversion').textContent = `v${data.version}`;
+                document.getElementById('sysstatus').textContent =
+                    `OS Version: ${data.version}\nHostname: ${data.hostname}\n\n--- RDP Route ---\nTarget Host: ${data.rdp_target}\n\n--- NetBird Output ---\n${data.netbird}\n\n--- Printers (CUPS) ---\n${data.printers}`;
             });
         }
         loadStatus(); setInterval(loadStatus, 5000);
