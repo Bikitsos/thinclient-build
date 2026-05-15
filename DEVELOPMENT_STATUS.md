@@ -65,10 +65,22 @@ Tracking progress through the Thin Client OS Buildroot blueprint (see [BLUEPRINT
   - Added `build-logs/` and `*.log` to [.gitignore](.gitignore) so captured build output (e.g. `build-logs/build-0.1-alpha.log`) stays out of version control.
   - Verified with `git check-ignore -v build-logs/build-0.1-alpha.log`.
 
+- **Step 6 — Build and Deploy (first successful build)**
+  - Full Buildroot run completed end-to-end against `thinclient_defconfig` (Buildroot `2026.05-rc1`, Linux `6.12.47`, x86_64).
+  - Rootfs overlay merged, post-build (`board/pc/post-build.sh`) and post-image (`board/pc/post-image-efi.sh`) scripts ran cleanly.
+  - Artefacts produced under `buildroot/output/images/`:
+    - `disk.img` — 457 MB GPT image (EFI System Partition + ext4 rootfs); flashable to SD card.
+    - `bzImage` — 7.7 MB kernel.
+    - `rootfs.ext2` — 449 MB rootfs (with `rootfs.ext4` symlink).
+    - `efi-part.vfat` — EFI System Partition contents (GRUB2 EFI + bzImage).
+  - Target branding confirmed in build log: hostname `thinclient`, `/etc/issue` = `Thin Client OS 0.1 Alpha`.
+  - Full build log captured at `build-logs/build-0.1-alpha.log` (git-ignored).
+
 ## In Progress
 
 _None._
 
 ## Pending
 
-- Step 6 — Build and Deploy
+- Flash `disk.img` to an SD card and boot-test on the Intel N150 target hardware.
+- End-to-end validation of the kiosk path (cage + `wlfreerdp`), NetBird enrolment, CUPS printing, and the web dashboard on real hardware.
