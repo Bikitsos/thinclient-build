@@ -32,13 +32,21 @@ Tracking progress through the Thin Client OS Buildroot blueprint (see [README.md
   # Optional review: make menuconfig / make linux-menuconfig
   ```
 
+- **Step 3 — Injecting Pre-compiled NetBird**
+  - Downloaded official static Linux x86_64 release **NetBird v0.71.0** (`netbird_0.71.0_linux_amd64.tar.gz`).
+  - Verified SHA-256: `76be9d368aac0dc9d9573b79feeaa5e62e777dd55fd3a8febb88ba2052923621` matches the upstream `netbird_0.71.0_checksums.txt`.
+  - Confirmed binary type: `ELF 64-bit LSB executable, x86-64, statically linked, stripped` (~37 MB).
+  - Installed to [rootfs-overlay/usr/bin/netbird](rootfs-overlay/usr/bin/netbird) with mode `0755`.
+  - Removed the obsolete `.gitkeep` placeholder.
+  - Sanity check: `netbird version` → `0.71.0`.
+
 ## In Progress
 
 _None._
 
 ## Pending
 
-- Step 3 — Injecting Pre-compiled NetBird
+- Step 4 — Crafting the Web Management Dashboard
 - Step 4 — Crafting the Web Management Dashboard
 - Step 5 — System Initialization Scripts (`/etc/init.d/`)
 - Step 6 — Build and Deploy
