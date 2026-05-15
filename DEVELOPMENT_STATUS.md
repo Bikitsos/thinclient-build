@@ -40,13 +40,20 @@ Tracking progress through the Thin Client OS Buildroot blueprint (see [README.md
   - Removed the obsolete `.gitkeep` placeholder.
   - Sanity check: `netbird version` → `0.71.0`.
 
+- **Step 4 — Crafting the Web Management Dashboard**
+  - Added [rootfs-overlay/var/www/dashboard.py](rootfs-overlay/var/www/dashboard.py) (mode `0755`): Python stdlib `HTTPServer` on port 80.
+    - `GET /` → renders [templates/index.html](rootfs-overlay/var/www/templates/index.html).
+    - `GET /api/status` → JSON with `hostname`, `netbird status`, `lpstat -p -d`, and the currently configured RDP target read from `/etc/rdp_target.conf`.
+    - `POST /api/configure` → updates `/etc/hostname` (and live hostname), writes `/etc/rdp_target.conf` and restarts `S95kiosk`, runs `netbird up --setup-key <key>` when a key is supplied, and runs `lpadmin -p <name> -E -v <uri> -m everywhere` when printer fields are set; redirects back to `/` with `303 See Other`.
+  - Added [rootfs-overlay/var/www/templates/index.html](rootfs-overlay/var/www/templates/index.html): single-page configuration form posting to `/api/configure` with live `loadStatus()` poller hitting `/api/status` every 5 s.
+  - Removed the obsolete `templates/.gitkeep` placeholder; ignored `__pycache__/` and `*.pyc` in `.gitignore`.
+  - Validated `python3 -m py_compile dashboard.py` → syntax OK.
+
 ## In Progress
 
 _None._
 
 ## Pending
 
-- Step 4 — Crafting the Web Management Dashboard
-- Step 4 — Crafting the Web Management Dashboard
 - Step 5 — System Initialization Scripts (`/etc/init.d/`)
 - Step 6 — Build and Deploy

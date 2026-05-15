@@ -6,3 +6,7 @@ output/
 dl/
 *.img
 *.iso
+
+# Python bytecode caches (e.g. from local syntax-checks of overlay scripts)
+__pycache__/
+*.pyc

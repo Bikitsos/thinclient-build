@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Thin Client Management Console</title>
+    <style>
+        body { font-family: sans-serif; background: #f4f6f9; color: #333; margin: 40px; }
+        .card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        label { display: block; font-weight: bold; margin-top: 10px; }
+        input[type="text"] { width: 100%; padding: 8px; margin-top: 5px; box-sizing: border-box; }
+        input[type="submit"] { background: #0052cc; color: white; border: none; padding: 10px 15px; border-radius: 4px; cursor: pointer; margin-top: 15px; }
+        pre { background: #222; color: #7f7; padding: 15px; border-radius: 4px; overflow-x: auto; }
+    </style>
+</head>
+<body>
+    <h1>Thin Client Settings</h1>
+    
+    <div class="card">
+        <h2>Live System Information</h2>
+        <h3>System Status:</h3>
+        <pre id="sysstatus">Loading live metrics...</pre>
+    </div>
+
+    <form action="/api/configure" method="POST" class="card">
+        <h2>Configuration Console</h2>
+        
+        <label>Device Hostname</label>
+        <input type="text" name="hostname" placeholder="e.g., thinclient-01">
+
+        <label>Target RDP IP/DNS Address</label>
+        <input type="text" name="rdp_target" placeholder="e.g., 192.168.1.50 or NetBird IP">
+
+        <label>NetBird Setup Key</label>
+        <input type="text" name="netbird_key" placeholder="Enter NetBird enrollment token">
+        
+        <h3>Add Network Printer via CUPS (IPP Everywhere)</h3>
+        <label>Printer Identifier Name</label>
+        <input type="text" name="printer_name" placeholder="e.g., Office-LaserJet">
+        <label>Printer Connection URI</label>
+        <input type="text" name="printer_uri" placeholder="e.g., ipp://192.168.1.100/ipp/print">
+
+        <input type="submit" value="Apply and Deploy Settings">
+    </form>
+
+    <script>
+        function loadStatus() {
+            fetch('/api/status').then(r => r.json()).then(data => {
+                document.getElementById('sysstatus').textContent = 
+                    `Hostname: ${data.hostname}\n\n--- RDP Route ---\nTarget Host: ${data.rdp_target}\n\n--- NetBird Output ---\n${data.netbird}\n\n--- Printers (CUPS) ---\n${data.printers}`;
+            });
+        }
+        loadStatus(); setInterval(loadStatus, 5000);
+    </script>
+</body>
+</html>
